@@ -1,0 +1,276 @@
+import pygame
+import sys
+import math
+import random
+from pygame.locals import *
+
+# Инициализация Pygame
+pygame.init()
+pygame.mixer.init()
+
+# Константы
+WIDTH, HEIGHT = 1000, 600
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+GRAY = (128, 128, 128)
+LIGHT_GRAY = (200, 200, 200)
+DARK_GRAY = (50, 50, 50)
+COLORS = [
+    (255, 0, 0),    # Красный
+    (255, 165, 0),  # Оранжевый
+    (255, 255, 0),  # Желтый
+    (0, 255, 0),    # Зеленый
+    (0, 0, 255),    # Синий
+    (75, 0, 130),   # Индиго
+    (238, 130, 238) # Фиолетовый
+]
+
+# Создание окна
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("Визуализатор фортепиано")
+
+class PianoKey:
+    def __init__(self, note, x, width, is_black=False):
+        self.note = note
+        self.x = x
+        self.width = width
+        self.is_black = is_black
+        self.is_pressed = False
+        self.press_time = 0
+        self.color = random.choice(COLORS)
+        
+    def draw(self, surface):
+        # Рисуем белую клавишу
+        if not self.is_black:
+            color = LIGHT_GRAY if self.is_pressed else WHITE
+            pygame.draw.rect(surface, color, (self.x, 400, self.width, 150))
+            pygame.draw.rect(surface, BLACK, (self.x, 400, self.width, 150), 2)
+        # Рисуем черную клавишу
+        else:
+            color = DARK_GRAY if self.is_pressed else BLACK
+            pygame.draw.rect(surface, color, (self.x, 400, self.width, 100))
+            pygame.draw.rect(surface, WHITE, (self.x, 400, self.width, 100), 1)
+            
+    def draw_effect(self, surface):
+        if self.is_pressed:
+            # Эффект свечения
+            current_time = pygame.time.get_ticks()
+            time_diff = current_time - self.press_time
+            if time_diff < 500:  # Эффект длится 500 мс
+                alpha = 255 * (1 - time_diff / 500)
+                radius = 50 + time_diff / 10
+                
+                # Создаем поверхность для эффекта свечения
+                glow_surface = pygame.Surface((int(radius * 2), int(radius * 2)), pygame.SRCALPHA)
+                pygame.draw.circle(glow_surface, (*self.color, int(alpha)), 
+                                 (int(radius), int(radius)), int(radius))
+                surface.blit(glow_surface, (self.x + self.width//2 - radius, 350 - radius))
+
+class PianoVisualizer:
+    def __init__(self):
+        self.keys = []
+        self.particles = []
+        self.wave_points = []
+        self.initialize_keys()
+        self.font = pygame.font.Font(None, 36)
+        self.small_font = pygame.font.Font(None, 24)
+        
+    def initialize_keys(self):
+        # Создаем 24 белые клавиши (2 октавы)
+        white_key_width = 40
+        black_key_width = 25
+        black_key_height = 100
+        
+        white_notes = ['C', 'D', 'E', 'F', 'G', 'A', 'B']
+        black_notes = ['C#', 'D#', '', 'F#', 'G#', 'A#', '']
+        
+        x_pos = 50
+        for octave in range(2):
+            for i, note in enumerate(white_notes):
+                full_note = f"{note}{octave + 4}"
+                self.keys.append(PianoKey(full_note, x_pos, white_key_width, False))
+                
+                # Добавляем черные клавиши между белыми (кроме между E-F и B-C)
+                if i < len(black_notes) and black_notes[i]:
+                    black_note = f"{black_notes[i]}{octave + 4}"
+                    black_x = x_pos + white_key_width - black_key_width // 2
+                    self.keys.append(PianoKey(black_note, black_x, black_key_width, True))
+                
+                x_pos += white_key_width
+        
+    def draw(self, surface):
+        # Фон
+        surface.fill(DARK_GRAY)
+        
+        # Рисуем визуальные эффекты
+        self.draw_waves(surface)
+        self.draw_particles(surface)
+        
+        # Рисуем эффекты нажатия клавиш
+        for key in self.keys:
+            key.draw_effect(surface)
+        
+        # Рисуем клавиши пианино
+        for key in self.keys:
+            key.draw(surface)
+            
+        # Рисуем информацию
+        self.draw_info(surface)
+        
+    def draw_waves(self, surface):
+        if len(self.wave_points) > 1:
+            # Рисуем плавную волну
+            points = [(x, y) for x, y in self.wave_points if x <= WIDTH]
+            if len(points) > 1:
+                pygame.draw.lines(surface, (100, 200, 255), False, points, 3)
+                
+                # Добавляем точки на волне
+                for x, y in points[::5]:  # Каждую 5-ю точку
+                    pygame.draw.circle(surface, (255, 255, 255), (int(x), int(y)), 3)
+    
+    def draw_particles(self, surface):
+        for particle in self.particles[:]:
+            # Обновляем позицию
+            particle['x'] += particle['vx']
+            particle['y'] += particle['vy']
+            particle['life'] -= 1
+            
+            # Рисуем частицу
+            if particle['life'] > 0:
+                alpha = min(255, particle['life'] * 3)
+                color = (*particle['color'], alpha)
+                
+                particle_surface = pygame.Surface((particle['size'], particle['size']), pygame.SRCALPHA)
+                pygame.draw.circle(particle_surface, color, 
+                                 (particle['size']//2, particle['size']//2), 
+                                 particle['size']//2)
+                surface.blit(particle_surface, (particle['x'], particle['y']))
+            else:
+                self.particles.remove(particle)
+    
+    def draw_info(self, surface):
+        # Заголовок
+        title = self.font.render("Визуализатор фортепиано", True, WHITE)
+        surface.blit(title, (WIDTH//2 - title.get_width()//2, 20))
+        
+        # Инструкции
+        instructions = [
+            "Нажмите клавиши A-W-S-E-D-F-G-H-J-K-L-; для игры",
+            "ESC - выход, R - случайные ноты, C - очистить эффекты"
+        ]
+        
+        for i, text in enumerate(instructions):
+            instr = self.small_font.render(text, True, LIGHT_GRAY)
+            surface.blit(instr, (WIDTH//2 - instr.get_width()//2, 70 + i * 25))
+        
+        # Статистика
+        active_keys = sum(1 for key in self.keys if key.is_pressed)
+        stats = self.small_font.render(f"Активных нот: {active_keys}", True, WHITE)
+        surface.blit(stats, (20, HEIGHT - 40))
+    
+    def press_key(self, note):
+        for key in self.keys:
+            if key.note == note:
+                key.is_pressed = True
+                key.press_time = pygame.time.get_ticks()
+                self.create_effects(key)
+                break
+    
+    def release_key(self, note):
+        for key in self.keys:
+            if key.note == note:
+                key.is_pressed = False
+                break
+    
+    def create_effects(self, key):
+        # Создаем частицы
+        key_x = key.x + key.width // 2
+        for _ in range(20):
+            particle = {
+                'x': key_x,
+                'y': 400,
+                'vx': random.uniform(-3, 3),
+                'vy': random.uniform(-5, -1),
+                'life': random.randint(30, 90),
+                'size': random.randint(3, 8),
+                'color': key.color
+            }
+            self.particles.append(particle)
+        
+        # Обновляем волну
+        wave_y = 300 + math.sin(pygame.time.get_ticks() * 0.01) * 20
+        self.wave_points.append((0, wave_y))
+        
+        # Ограничиваем длину волны
+        if len(self.wave_points) > 100:
+            self.wave_points.pop(0)
+        
+        # Сдвигаем существующие точки волны
+        for i in range(len(self.wave_points)):
+            self.wave_points[i] = (self.wave_points[i][0] + 10, self.wave_points[i][1])
+
+class PianoPlayer:
+    def __init__(self, visualizer):
+        self.visualizer = visualizer
+        self.key_mapping = {
+            pygame.K_a: 'C4',    pygame.K_w: 'C#4',
+            pygame.K_s: 'D4',    pygame.K_e: 'D#4',
+            pygame.K_d: 'E4',    pygame.K_f: 'F4',
+            pygame.K_t: 'F#4',   pygame.K_g: 'G4',
+            pygame.K_y: 'G#4',   pygame.K_h: 'A4',
+            pygame.K_u: 'A#4',   pygame.K_j: 'B4',
+            pygame.K_k: 'C5',    pygame.K_o: 'C#5',
+            pygame.K_l: 'D5',    pygame.K_p: 'D#5',
+            pygame.K_SEMICOLON: 'E5'
+        }
+        
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                return False
+            elif event.key == pygame.K_r:
+                self.play_random_notes()
+            elif event.key == pygame.K_c:
+                self.visualizer.particles.clear()
+                self.visualizer.wave_points.clear()
+            elif event.key in self.key_mapping:
+                self.visualizer.press_key(self.key_mapping[event.key])
+                
+        elif event.type == pygame.KEYUP:
+            if event.key in self.key_mapping:
+                self.visualizer.release_key(self.key_mapping[event.key])
+                
+        return True
+    
+    def play_random_notes(self):
+        # Играем случайные ноты
+        white_keys = [key for key in self.visualizer.keys if not key.is_black]
+        for _ in range(3):  # 3 случайные ноты
+            key = random.choice(white_keys)
+            self.visualizer.press_key(key.note)
+            # Автоматическое отпускание через короткое время
+            pygame.time.set_timer(pygame.USEREVENT + len(self.visualizer.keys), 200, 1)
+
+def main():
+    clock = pygame.time.Clock()
+    visualizer = PianoVisualizer()
+    player = PianoPlayer(visualizer)
+    
+    running = True
+    while running:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            else:
+                running = player.handle_event(event)
+        
+        # Обновление визуализации
+        visualizer.draw(screen)
+        pygame.display.flip()
+        clock.tick(60)
+    
+    pygame.quit()
+    sys.exit()
+
+if __name__ == "__main__":
+    main()
